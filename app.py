@@ -3,7 +3,11 @@
 試算表データはExcelから直接コピー&ペーストして取り込み、
 帳票データフォルダ内の内訳書(*.xlsx)と自動で突合する。
 """
+import os
+import shutil
+import stat
 import sys
+import time
 from pathlib import Path
 from tkinter import Menu, filedialog, messagebox, ttk
 
@@ -34,6 +38,40 @@ DIRECTION_LABELS = {
     "科目合計突合": "内訳書データ → 試算表データ",
     "補助明細突合": "補助一覧 → 内訳書データ",
 }
+
+
+def _force_remove_readonly(func, path, exc_info):
+    """shutil.rmtreeのonerrorハンドラ。
+
+    エクスポート直後のファイルは読み取り専用属性が付いていることがあり、
+    それがWinError 5(アクセスが拒否されました)の原因になるため、
+    属性を外して削除を再試行する。
+    """
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def _rmtree_with_retry(path: Path, attempts: int = 5, delay_sec: float = 0.3):
+    """フォルダ削除を数回リトライする。
+
+    中身を全て削除した直後のフォルダ自体の削除(rmdir)だけが
+    WinError 5で失敗することがある。ウイルス対策ソフトやエクスプローラーの
+    サムネイル生成など、他プロセスがフォルダを一瞬だけ開くことによる
+    一時的なロックが原因のことが多く、少し待って再試行すれば解消する
+    ケースが多いため、間隔を空けて複数回試す。
+    """
+    last_error: Exception | None = None
+    for i in range(attempts):
+        try:
+            shutil.rmtree(path, onerror=_force_remove_readonly)
+            return
+        except Exception as e:
+            last_error = e
+            if not path.exists():
+                return  # 削除自体は完了している(rmdir後の後始末で例外が出ただけ)
+            if i < attempts - 1:
+                time.sleep(delay_sec)
+    raise last_error
 
 
 def find_default_breakdown_dir() -> Path | None:
@@ -364,6 +402,32 @@ class App(ctk.CTk):
 
         self._set_status(status)
         self._expand_results_area()
+        self._confirm_delete_breakdown_dir(breakdown_dir)
+
+    def _confirm_delete_breakdown_dir(self, breakdown_dir: Path):
+        """突合完了後、参照した内訳書フォルダを削除するか確認する"""
+        if not messagebox.askyesno(
+            "内訳書フォルダの削除",
+            f"突合処理が完了したので、内訳フォルダを削除してよろしいですか?\n\n{breakdown_dir}",
+        ):
+            return
+        # 突合で読み込んだDataFrameがopenpyxlのワークブックを間接的に参照して
+        # ファイルハンドルを保持したままになっていないよう、削除前に手放す
+        self.breakdown_df = None
+        self.results = None
+
+        try:
+            _rmtree_with_retry(breakdown_dir)
+        except Exception as e:
+            messagebox.showerror(
+                "削除エラー",
+                f"フォルダの削除に失敗しました。\n"
+                f"エクスプローラーでこのフォルダを開いていないか、\n"
+                f"Excelなどでファイルが開かれていないか確認してください。\n\n{e}",
+            )
+            return
+        self.folder_entry.delete(0, "end")
+        self._set_status(f"内訳書フォルダを削除しました: {breakdown_dir}")
 
     def _expand_results_area(self):
         """突合実行後、貼り付けエリアを縮めて結果表示エリアを自動的に広げる"""

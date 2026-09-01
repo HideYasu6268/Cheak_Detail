@@ -82,8 +82,11 @@ TB_REQUIRED_COLS = (TB_CODE_COL, TB_NAME_COL, TB_BALANCE_COL)
 def load_trial_balance_xlsm(path: Path) -> pd.DataFrame:
     """試算表.xlsm から読み込む(CLI用)"""
     wb = openpyxl.load_workbook(path, data_only=True)
-    ws = wb["Sheet1"]
-    rows = list(ws.iter_rows(values_only=True))
+    try:
+        ws = wb["Sheet1"]
+        rows = list(ws.iter_rows(values_only=True))
+    finally:
+        wb.close()
     header = rows[1]  # 2行目がヘッダー(1行目は空行)
     df = pd.DataFrame(rows[2:], columns=header)
     return _finalize_trial_balance(df)
@@ -245,16 +248,19 @@ def find_header_row(ws) -> int:
 
 def load_breakdown(path: Path) -> pd.DataFrame | None:
     wb = openpyxl.load_workbook(path, data_only=True)
-    ws = wb[wb.sheetnames[0]]
-    header_row = find_header_row(ws)
-    header = [c.value for c in ws[header_row]]
+    try:
+        ws = wb[wb.sheetnames[0]]
+        header_row = find_header_row(ws)
+        header = [c.value for c in ws[header_row]]
 
-    rows = []
-    for r in range(header_row + 1, ws.max_row + 1):
-        values = [c.value for c in ws[r]]
-        if not values or values[0] != DATA_ROW_VALUE:
-            continue
-        rows.append(values)
+        rows = []
+        for r in range(header_row + 1, ws.max_row + 1):
+            values = [c.value for c in ws[r]]
+            if not values or values[0] != DATA_ROW_VALUE:
+                continue
+            rows.append(values)
+    finally:
+        wb.close()
     if not rows:
         return None
 
@@ -337,28 +343,31 @@ def load_fixed_item_breakdown(path: Path) -> pd.DataFrame | None:
     (総額の内数を示す参考情報で、別勘定として突合すべきではないため)除外する。
     """
     wb = openpyxl.load_workbook(path, data_only=True)
-    ws = wb[wb.sheetnames[0]]
+    try:
+        ws = wb[wb.sheetnames[0]]
 
-    header_row = next(
-        (
-            r
-            for r in range(1, ws.max_row + 1)
-            if (ws.cell(row=r, column=1).value, ws.cell(row=r, column=2).value) == FIXED_ITEM_HEADER
-        ),
-        None,
-    )
-    if header_row is None:
-        return None
+        header_row = next(
+            (
+                r
+                for r in range(1, ws.max_row + 1)
+                if (ws.cell(row=r, column=1).value, ws.cell(row=r, column=2).value) == FIXED_ITEM_HEADER
+            ),
+            None,
+        )
+        if header_row is None:
+            return None
 
-    records = []
-    for r in range(header_row + 1, ws.max_row + 1):
-        name = ws.cell(row=r, column=1).value
-        value = ws.cell(row=r, column=2).value
-        if name is None or value is None:
-            continue
-        if str(name).endswith(FIXED_ITEM_FAMILY_SUFFIX):
-            continue
-        records.append({"_ファイル": path.stem, ITEM_NAME_COL: name, "_金額": pd.to_numeric(value, errors="coerce")})
+        records = []
+        for r in range(header_row + 1, ws.max_row + 1):
+            name = ws.cell(row=r, column=1).value
+            value = ws.cell(row=r, column=2).value
+            if name is None or value is None:
+                continue
+            if str(name).endswith(FIXED_ITEM_FAMILY_SUFFIX):
+                continue
+            records.append({"_ファイル": path.stem, ITEM_NAME_COL: name, "_金額": pd.to_numeric(value, errors="coerce")})
+    finally:
+        wb.close()
 
     if not records:
         return None
