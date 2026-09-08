@@ -462,9 +462,83 @@ def reconcile_totals(df: pd.DataFrame, tb: pd.DataFrame) -> pd.DataFrame:
     grouped["内訳合計額"] = _round_yen(grouped["内訳合計額"])
     grouped["試算表残高"] = _round_yen(grouped["試算表残高"])
 
-    return grouped[
-        ["内訳ファイル", "内訳項目名", "内訳合計額", "試算表科目名", "試算表コード", "試算表残高", "判定"]
-    ]
+    return grouped[RECONCILE_TOTALS_COLUMNS]
+
+
+CAPITAL_ACCOUNT_NAME = "資本金"
+
+RECONCILE_TOTALS_COLUMNS = [
+    "内訳ファイル", "内訳項目名", "内訳合計額", "試算表科目名", "試算表コード", "試算表残高", "判定",
+]
+
+
+def _capital_account_code(tb: pd.DataFrame) -> int | None:
+    """試算表から「資本金」科目のコードを探す(資本金より上/下の境界)
+
+    資産・負債科目(資本金より上)と純資産・損益科目(資本金以降)の境界は
+    コード体系上「資本金」科目のコードで決まる。特定の数値を決め打ちにせず
+    試算表側から毎回動的に求める。
+    """
+    matches = tb[tb[TB_NAME_COL].astype(str).str.strip() == CAPITAL_ACCOUNT_NAME]
+    if matches.empty:
+        return None
+    return min(int(code) for code in matches.index)
+
+
+# 有形固定資産(建物・車両運搬具・土地等、コード1400番台)・無形固定資産
+# (電話加入権等、コード1500番台)は勘定科目内訳明細書の提出対象外のため、
+# 未使用科目チェックの対象からも除外する
+UNCOVERED_CHECK_EXCLUDED_CODE_RANGES = [(1400, 1600)]
+
+
+def _is_excluded_from_uncovered_check(code: int) -> bool:
+    return any(lo <= code < hi for lo, hi in UNCOVERED_CHECK_EXCLUDED_CODE_RANGES)
+
+
+def tb_uncovered_accounts(totals_df: pd.DataFrame, tb: pd.DataFrame) -> pd.DataFrame:
+    """資本金より上(資産・負債科目)のうち、内訳書側の合計額と一度も一致しなかった科目を洗い出す
+
+    reconcile_totals() が「一致」と判定した際に採用した試算表コードの集合を突合済みと
+    みなし、資本金より上のコードで残高が非ゼロなのにその集合に含まれない科目を
+    「内訳未提出/未一致」として一覧化する(内訳書→試算表とは逆方向のチェック)。
+    ただし1400番台(有形固定資産)は対象外(UNCOVERED_CHECK_EXCLUDED_CODE_RANGES)。
+    """
+    capital_code = _capital_account_code(tb)
+    if capital_code is None:
+        return pd.DataFrame(columns=RECONCILE_TOTALS_COLUMNS)
+
+    matched_codes: set[str] = set()
+    if not totals_df.empty:
+        for codes in totals_df["試算表コード"].dropna():
+            matched_codes.update(str(codes).split("/"))
+
+    records = []
+    for code, row in tb.iterrows():
+        if int(code) >= capital_code:
+            continue
+        if _is_excluded_from_uncovered_check(int(code)):
+            continue
+        balance = row[TB_BALANCE_COL]
+        if pd.isna(balance) or abs(balance) <= TOLERANCE:
+            continue
+        if code in matched_codes:
+            continue
+        records.append(
+            {
+                "内訳ファイル": None,
+                "内訳項目名": None,
+                "内訳合計額": None,
+                "試算表科目名": row[TB_NAME_COL],
+                "試算表コード": code,
+                "試算表残高": balance,
+                "判定": "内訳未提出",
+            }
+        )
+
+    result = pd.DataFrame(records, columns=RECONCILE_TOTALS_COLUMNS)
+    if not result.empty:
+        result["試算表残高"] = _round_yen(result["試算表残高"])
+    return result
 
 
 def item_level_check(df: pd.DataFrame, tb: pd.DataFrame) -> pd.DataFrame:
@@ -535,9 +609,11 @@ def run_reconciliation(
 ) -> dict[str, pd.DataFrame]:
     """突合を実行し、CLI/GUI 共通の結果セットを返す"""
     totals_df = reconcile_totals(breakdown_df, tb)
+    uncovered_df = tb_uncovered_accounts(totals_df, tb)
     items_df = item_level_check(breakdown_df, tb)
     results = {
         "科目合計突合": totals_df,
+        "試算表未使用科目": uncovered_df,
         "明細行チェック(参考)": items_df,
     }
     if sub_ledger is not None:

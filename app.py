@@ -29,8 +29,9 @@ ctk.set_default_color_theme("blue")
 JUDGE_TAGS = {
     "一致": "match",
     "不一致": "mismatch",
-    "試算表に該当科目なし": "nocode",
-    "内訳に該当科目なし": "nocode",
+    "試算表に一致金額なし": "nocode",
+    "内訳に該当金額なし": "nocode",
+    "内訳未提出": "nocode",
 }
 
 # 各結果タブが「どちらのデータを主導に、どちらへ突合しているか」を示す表示文言
@@ -382,10 +383,15 @@ class App(ctk.CTk):
             )
 
             totals_df = self.results["科目合計突合"]
-            self.result_panes["科目合計突合"].set_dataframe(totals_df, judge_col="判定")
+            uncovered_df = self.results.get("試算表未使用科目", pd.DataFrame())
+            # 内訳書→試算表の一覧の下に、逆方向チェック(資本金より上の科目のうち
+            # 内訳書側で一度も一致しなかったもの)を続けて表示する
+            display_df = pd.concat([totals_df, uncovered_df], ignore_index=True)
+            self.result_panes["科目合計突合"].set_dataframe(display_df, judge_col="判定")
             ok = int((totals_df["判定"] == "一致").sum()) if not totals_df.empty else 0
             ng = int((totals_df["判定"] != "一致").sum()) if not totals_df.empty else 0
-            status = f"科目合計突合: 一致 {ok} 件 / 不一致(要確認) {ng} 件"
+            uncov = len(uncovered_df)
+            status = f"科目合計突合: 一致 {ok} 件 / 不一致(要確認) {ng} 件 / 試算表未使用 {uncov} 件"
 
             sub_result_df = self.results.get("補助明細突合", pd.DataFrame())
             self.result_panes["補助明細突合"].set_dataframe(sub_result_df, judge_col="判定")
