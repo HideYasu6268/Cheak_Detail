@@ -7,7 +7,9 @@ import os
 import shutil
 import stat
 import sys
+import tempfile
 import time
+import webbrowser
 from pathlib import Path
 from tkinter import Menu, filedialog, messagebox, ttk
 
@@ -31,7 +33,7 @@ JUDGE_TAGS = {
     "不一致": "mismatch",
     "試算表に一致金額なし": "nocode",
     "内訳に該当金額なし": "nocode",
-    "内訳未提出": "nocode",
+    "内訳書に一致金額なし": "nocode",
 }
 
 # 各結果タブが「どちらのデータを主導に、どちらへ突合しているか」を示す表示文言
@@ -251,6 +253,9 @@ class App(ctk.CTk):
         ctk.CTkButton(frame, text="突合を実行", command=self._run_reconciliation).pack(
             side="left", padx=8
         )
+        ctk.CTkButton(frame, text="🖨️ 印刷", width=100, command=self._print_current_tab).pack(
+            side="left", padx=4
+        )
         self.direction_label = ctk.CTkLabel(
             frame,
             text="",
@@ -443,6 +448,94 @@ class App(ctk.CTk):
                 self.main_paned.sashpos(0, max(60, int(total_height * 0.1)))
         except Exception:
             pass
+
+    def _print_current_tab(self):
+        """現在表示中のタブの突合結果をHTMLに変換してブラウザの印刷ダイアログを開く。"""
+        tab_name = self.tabview.get()
+        pane = self.result_panes.get(tab_name)
+        if pane is None:
+            return
+
+        # Treeview から行データを収集
+        tree = pane.tree
+        columns = tree["columns"]
+        if not columns:
+            messagebox.showinfo("印刷", "表示するデータがありません。先に突合を実行してください。")
+            return
+
+        # 色タグの定義
+        tag_colors = {
+            "match":    "#dff0d8",
+            "mismatch": "#f8d7da",
+            "nocode":   "#fff3cd",
+        }
+
+        # ヘッダー行
+        header_cells = "".join(f"<th>{col}</th>" for col in columns)
+        header_row = f"<tr>{header_cells}</tr>"
+
+        # データ行
+        data_rows = []
+        for item_id in tree.get_children():
+            tags = tree.item(item_id, "tags")
+            bg = ""
+            for tag in tags:
+                if tag in tag_colors:
+                    bg = f' style="background:{tag_colors[tag]}"'
+                    break
+            vals = tree.item(item_id, "values")
+            cells = "".join(f"<td>{v}</td>" for v in vals)
+            data_rows.append(f"<tr{bg}>{cells}</tr>")
+
+        rows_html = "\n".join(data_rows)
+        direction = DIRECTION_LABELS.get(tab_name, "")
+        title_text = f"突合結果 — {tab_name}"
+        subtitle_text = direction
+
+        html = f"""<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>{title_text}</title>
+<style>
+  body {{ font-family: "Meiryo", "MS Gothic", sans-serif; font-size: 11px; margin: 16px; }}
+  h1   {{ font-size: 16px; margin-bottom: 2px; }}
+  p    {{ font-size: 11px; color: #555; margin: 0 0 8px; }}
+  table {{ border-collapse: collapse; width: 100%; }}
+  th, td {{ border: 1px solid #aaa; padding: 3px 6px; white-space: nowrap; }}
+  th {{ background: #e8e8e8; text-align: center; }}
+  td {{ text-align: left; }}
+  @media print {{
+    @page {{ margin: 10mm; }}
+    body {{ margin: 0; }}
+  }}
+</style>
+<script>
+  window.onload = function() {{ window.print(); }};
+</script>
+</head>
+<body>
+<h1>{title_text}</h1>
+<p>{subtitle_text}</p>
+<table>
+<thead>{header_row}</thead>
+<tbody>
+{rows_html}
+</tbody>
+</table>
+</body>
+</html>"""
+
+        # 一時ファイルに書き出してブラウザで開く
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", suffix=".html", encoding="utf-8", delete=False
+            ) as f:
+                f.write(html)
+                tmp_path = f.name
+            webbrowser.open(f"file:///{tmp_path.replace(os.sep, '/')}")
+        except Exception as e:
+            messagebox.showerror("印刷エラー", f"印刷用HTMLの生成に失敗しました。\n{e}")
 
     def _set_status(self, text: str):
         self.status_label.configure(text=text)

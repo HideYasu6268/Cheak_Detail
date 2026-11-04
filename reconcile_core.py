@@ -500,7 +500,7 @@ def tb_uncovered_accounts(totals_df: pd.DataFrame, tb: pd.DataFrame) -> pd.DataF
 
     reconcile_totals() が「一致」と判定した際に採用した試算表コードの集合を突合済みと
     みなし、資本金より上のコードで残高が非ゼロなのにその集合に含まれない科目を
-    「内訳未提出/未一致」として一覧化する(内訳書→試算表とは逆方向のチェック)。
+    「内訳書に一致金額なし」として一覧化する(内訳書→試算表とは逆方向のチェック)。
     ただし1400番台(有形固定資産)は対象外(UNCOVERED_CHECK_EXCLUDED_CODE_RANGES)。
     """
     capital_code = _capital_account_code(tb)
@@ -531,7 +531,7 @@ def tb_uncovered_accounts(totals_df: pd.DataFrame, tb: pd.DataFrame) -> pd.DataF
                 "試算表科目名": row[TB_NAME_COL],
                 "試算表コード": code,
                 "試算表残高": balance,
-                "判定": "内訳未提出",
+                "判定": "内訳書に一致金額なし",
             }
         )
 
