@@ -506,8 +506,37 @@ class App(ctk.CTk):
   th {{ background: #e8e8e8; text-align: center; }}
   td {{ text-align: left; }}
   @media print {{
-    @page {{ margin: 10mm; }}
+    @page {{
+      margin: 10mm;
+    }}
     body {{ margin: 0; }}
+  }}
+  .page-header {{
+    text-align: center;
+    font-size: 10px;
+    color: #555;
+    margin-bottom: 8px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid #ccc;
+  }}
+  .page-footer {{
+    text-align: center;
+    font-size: 10px;
+    color: #555;
+    margin-top: 8px;
+    padding-top: 4px;
+    border-top: 1px solid #ccc;
+  }}
+  @media print {{
+    .page-footer {{
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      border-top: 1px solid #ccc;
+      background: white;
+      padding: 4px 0;
+    }}
   }}
 </style>
 <script>
@@ -515,6 +544,7 @@ class App(ctk.CTk):
 </script>
 </head>
 <body>
+<div class="page-header">内訳書の達人のエクスポートデータ と KPの試算表データ を突合</div>
 <h1>{title_text}</h1>
 <p>{subtitle_text}</p>
 <table>
@@ -523,6 +553,7 @@ class App(ctk.CTk):
 {rows_html}
 </tbody>
 </table>
+<div class="page-footer">内訳書の金額のみの簡易的なエラーチェック</div>
 </body>
 </html>"""
 
