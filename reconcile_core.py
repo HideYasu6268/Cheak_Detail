@@ -465,7 +465,7 @@ def reconcile_totals(df: pd.DataFrame, tb: pd.DataFrame) -> pd.DataFrame:
     grouped["内訳合計額"] = _round_yen(grouped["内訳合計額"])
     grouped["試算表残高"] = _round_yen(grouped["試算表残高"])
 
-    return grouped[RECONCILE_TOTALS_COLUMNS]
+    return sort_by_tb_code(grouped[RECONCILE_TOTALS_COLUMNS])
 
 
 CAPITAL_ACCOUNT_NAME = "資本金"
@@ -473,6 +473,29 @@ CAPITAL_ACCOUNT_NAME = "資本金"
 RECONCILE_TOTALS_COLUMNS = [
     "内訳ファイル", "内訳項目名", "内訳合計額", "試算表科目名", "試算表コード", "試算表残高", "判定",
 ]
+
+
+def _tb_code_sort_key(value) -> tuple[int, int | float, str]:
+    """試算表コードのソートキーを返す(数値昇順、空欄は末尾)"""
+    if pd.isna(value):
+        return (1, 0, "")
+    s = str(value).strip()
+    if not s:
+        return (1, 0, "")
+    first = s.split("/")[0].strip()
+    try:
+        return (0, int(first), s)
+    except ValueError:
+        return (0, float("inf"), s)
+
+
+def sort_by_tb_code(df: pd.DataFrame, code_col: str = "試算表コード") -> pd.DataFrame:
+    """試算表コードの昇順(数値順、未一致は末尾)に並び替える"""
+    if df.empty or code_col not in df.columns:
+        return df
+    keys = df[code_col].map(_tb_code_sort_key)
+    order = sorted(range(len(df)), key=keys.iloc.__getitem__)
+    return df.iloc[order].reset_index(drop=True)
 
 
 def _capital_account_code(tb: pd.DataFrame) -> int | None:
@@ -539,9 +562,10 @@ def tb_uncovered_accounts(totals_df: pd.DataFrame, tb: pd.DataFrame) -> pd.DataF
         )
 
     result = pd.DataFrame(records, columns=RECONCILE_TOTALS_COLUMNS)
-    if not result.empty:
-        result["試算表残高"] = _round_yen(result["試算表残高"])
-    return result
+    # 空または全件NoneでもInt64型を維持し、concat時のobject化(カンマ区切り無効化)を防ぐ
+    result["内訳合計額"] = _round_yen(result["内訳合計額"])
+    result["試算表残高"] = _round_yen(result["試算表残高"])
+    return sort_by_tb_code(result)
 
 
 def item_level_check(df: pd.DataFrame, tb: pd.DataFrame) -> pd.DataFrame:
@@ -589,6 +613,7 @@ def reconcile_sub_items(breakdown_df: pd.DataFrame, sub_ledger: pd.DataFrame) ->
 
         records.append(
             {
+                "_科目コード": row[SUB_ACCOUNT_CODE_COL],
                 "内訳ファイル": uchiwake_file,
                 "内訳項目名": uchiwake_name,
                 "内訳額": uchiwake_amt,
@@ -604,6 +629,7 @@ def reconcile_sub_items(breakdown_df: pd.DataFrame, sub_ledger: pd.DataFrame) ->
         # 金額は1円未満の端数がありえないため、小数点以下は表示・出力しない
         result["内訳額"] = _round_yen(result["内訳額"])
         result["試算表補助残高"] = _round_yen(result["試算表補助残高"])
+        result = sort_by_tb_code(result, code_col="_科目コード").drop(columns=["_科目コード"])
     return result
 
 

@@ -389,9 +389,13 @@ class App(ctk.CTk):
 
             totals_df = self.results["科目合計突合"]
             uncovered_df = self.results.get("試算表未使用科目", pd.DataFrame())
-            # 内訳書→試算表の一覧の下に、逆方向チェック(資本金より上の科目のうち
-            # 内訳書側で一度も一致しなかったもの)を続けて表示する
-            display_df = pd.concat([totals_df, uncovered_df], ignore_index=True)
+            # 内訳書→試算表と逆方向チェック(資本金より上の未使用科目)を合わせて試算表コード順に並べる
+            frames = [df for df in (totals_df, uncovered_df) if not df.empty]
+            display_df = (
+                core.sort_by_tb_code(pd.concat(frames, ignore_index=True))
+                if frames
+                else totals_df
+            )
             self.result_panes["科目合計突合"].set_dataframe(display_df, judge_col="判定")
             ok = int((totals_df["判定"] == "一致").sum()) if not totals_df.empty else 0
             ng = int((totals_df["判定"] != "一致").sum()) if not totals_df.empty else 0
