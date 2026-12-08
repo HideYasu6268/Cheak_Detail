@@ -386,6 +386,7 @@ class App(ctk.CTk):
             self.results = core.run_reconciliation(
                 self.breakdown_df, self.trial_balance, self.sub_ledger
             )
+            notices = core.collect_notices(self.breakdown_df)
 
             totals_df = self.results["科目合計突合"]
             uncovered_df = self.results.get("試算表未使用科目", pd.DataFrame())
@@ -417,6 +418,8 @@ class App(ctk.CTk):
 
         self._set_status(status)
         self._expand_results_area()
+        if notices:
+            messagebox.showwarning("確認事項", "\n".join(notices))
         self._confirm_delete_breakdown_dir(breakdown_dir)
 
     def _confirm_delete_breakdown_dir(self, breakdown_dir: Path):

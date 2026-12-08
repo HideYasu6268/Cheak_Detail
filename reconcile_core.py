@@ -55,6 +55,13 @@ SOURCE_TAX_FILE_SUFFIX = "源泉所得税預り金の内訳"
 SOURCE_TAX_GROUP_COL = "所得の種類"
 SOURCE_TAX_LABELS = {"給": "給与源泉税", "報": "報酬源泉税"}
 
+# 雑益等の内訳で「税金の還付金_該当区分」に「該当」が含まれる場合に出す注意事項
+MISC_INCOME_FILE_SUFFIX = "雑益等の内訳"
+TAX_REFUND_COL = "税金の還付金_該当区分"
+TAX_REFUND_KEYWORD = "該当"
+TAX_REFUND_EXCLUDED_KEYWORDS = ("非該当", "該当なし")
+TAX_REFUND_NOTICE = "還付所得税の益金不算入の入力を行う事"
+
 # 項目名(勘定科目名)が空欄の行を補完する/直接項目名として使うための列候補。
 # 「地代家賃の区分」(地代/家賃)は入れない: 試算表側は地代家賃を1科目にしか
 # 持っていないため、分けて集計するとどちらも試算表と一致しなくなる。この
@@ -631,6 +638,29 @@ def reconcile_sub_items(breakdown_df: pd.DataFrame, sub_ledger: pd.DataFrame) ->
         result["試算表補助残高"] = _round_yen(result["試算表補助残高"])
         result = sort_by_tb_code(result, code_col="_科目コード").drop(columns=["_科目コード"])
     return result
+
+
+def collect_notices(breakdown_df: pd.DataFrame) -> list[str]:
+    """内訳書データの内容に応じた確認・注意事項メッセージ一覧を返す"""
+    notices: list[str] = []
+    if breakdown_df is None or breakdown_df.empty:
+        return notices
+
+    if "_ファイル" in breakdown_df.columns and TAX_REFUND_COL in breakdown_df.columns:
+        is_misc = (
+            breakdown_df["_ファイル"].astype(str).map(_strip_client_prefix) == MISC_INCOME_FILE_SUFFIX
+        )
+        misc_rows = breakdown_df[is_misc]
+        if not misc_rows.empty:
+            col_vals = misc_rows[TAX_REFUND_COL].dropna().astype(str).str.strip()
+            has_match = col_vals.apply(
+                lambda v: TAX_REFUND_KEYWORD in v
+                and not any(ex in v for ex in TAX_REFUND_EXCLUDED_KEYWORDS)
+            ).any()
+            if has_match:
+                notices.append(TAX_REFUND_NOTICE)
+
+    return notices
 
 
 def run_reconciliation(
